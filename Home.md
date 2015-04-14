@@ -1,12 +1,12 @@
 # Using Syntastic Vim plugin with the Linux kernel
 
-Vim can be a hard-to-use editor, especially in large projects like the Linux kernel, but certain plugins and distros like [Janus](https://github.com/carlhuda/janus) (which I personally use) can make it much easier, especially when configured correctly.
-By default, Syntastic won't work out of the box with such a project because of the complex flags and include directories that the Linux Makefile uses, but Syntastic has no clue how to reproduce them when invoking gcc. So this tutorial is going to be precisely about this.
+By default, Syntastic checker won't work out of the box with the Linux kernel sources because of the complex flags and include directories used, that Syntastic doesn't know how to reproduce when invoking `gcc`. By inspecting the Linux `Makefile`, however, the proper parameters for Syntastic can be obtained.
 
 ## Setup
+
 First of all, we will have to build something using the Linux kernel Makefile. We can either do this in-tree, executing `make` in the root directory of the Linux sources, or write an out-of-tree kernel module, which I will further assume.
 
-If you don't know how to do this, you will need two special files (if you already have the sources set up for a kernel module, feel free to skip this chapter):
+If you don't know how to build an out-of-tree module, you will need two special files (if you already have the sources set up for a kernel module, feel free to skip this chapter):
 
 * a `Makefile` containing:
 
@@ -21,8 +21,8 @@ If you don't know how to do this, you will need two special files (if you alread
 Of course, you also need some kernel sources (which you can get from [here](https://github.com/torvalds/linux)). In this example, I am using some Linux 3.13 sources symbolically linked to the folder `/usr/src/linux-so2`:
 
     # ln -s /home/aldi/so2/linux-3.13 /usr/src/linux-so2
-What is happening is that, by invoking Makefile, in return it changes the directory to that of the kernel source (`KDIR`) and invokes the Makefile found there. The Linux kernel Makefile is a huge beast that, amongst other things, checks for the `M` environment variable (set to `pwd`) so that it knows to return to our folder when compiling our module.
-The second file (`Kbuild`) contains further details about our module (how it needs to be compiled, which source files are to be used, etc). Without further ado, we will see that `EXTRA_CFLAGS` will be appended to the set of `CFLAGS` already provided by the current kernel source we are using.
+In short, what is happening is that, by invoking Makefile, it changes the directory to that of the kernel source (`KDIR`) and invokes the Makefile found there. The Linux kernel Makefile is a huge beast that, amongst other things, checks for the `M` environment variable (set by our module to `pwd`, the current folder) so that it can return to our folder when compiling our module.
+The second file (`Kbuild`) contains further details about our module (how it needs to be compiled, which source files are to be used, etc).
 
 Just so we can check functionality easier, write a simple module that contains an error (missing semicolon in `my_init`):
 
@@ -54,7 +54,8 @@ Save the module to a C file:
 
 ## Makefile inspection
 
-So the `Makefile` of our module does little more than call the kernel one, so let's explore that a bit. What we're looking to find are the `CFLAGS` that gcc is using, so we can copy and pass them to syntastic and it can emulate what gcc is doing.
+The `Makefile` of our module does little more than call the kernel one, so we shall explore that next. What we're looking to find are the `CFLAGS` that gcc is using, so we can copy and pass them to Syntastic and it can emulate what gcc is doing.
+
 It turns out that the `CFLAGS` are dynamically set, so they can't really be determined by simply reading the `Makefile`, but the following comment is useful:
 
     # Use 'make V=1' to see the full commands
@@ -76,7 +77,7 @@ In our module folder, we can activate verbose output for module compilation. giv
 
 ## Makefile output parsing
 
-From the above generated output, only parts of one line are of interest to us, the one in which our source code (`/home/aldi/so2/my-module/my-module.c`) is turned into object code. We need to copy the `CFLAGS` of the first gcc command into a file called `.syntastic_c_config`:
+From the above generated output, only parts of one line are of interest to us, the one in which our source code (`/home/aldi/so2/my-module/my-module.c`) is turned into object code. If these parameters are not provided, then Syntastic will complain about include files not found, or duplicate file names in different folders. So we need to copy the `CFLAGS` of the first gcc command into a file called `.syntastic_c_config`:
 
     -nostdinc -isystem /usr/lib/gcc/x86_64-linux-gnu/4.8/include -I/home/aldi/so2/linux-3.13/arch/x86/include -Iarch/x86/include/generated  -Iinclude -I/home/aldi/so2/linux-3.13/arch/x86/include/uapi -Iarch/x86/include/generated/uapi -I/home/aldi/so2/linux-3.13/include/uapi -Iinclude/generated/uapi -include /home/aldi/so2/linux-3.13/include/linux/kconfig.h -D__KERNEL__ -Wall -Wundef -Wstrict-prototypes -Wno-trigraphs -fno-strict-aliasing -fno-common -Werror-implicit-function-declaration -Wno-format-security -fno-delete-null-pointer-checks -O2 -m32 -msoft-float -mregparm=3 -freg-struct-return -mno-mmx -mno-sse -fno-pic -mpreferred-stack-boundary=2 -march=i686 -maccumulate-outgoing-args -Wa,-mtune=generic32 -ffreestanding -DCONFIG_AS_CFI=1 -DCONFIG_AS_CFI_SIGNAL_FRAME=1 -DCONFIG_AS_CFI_SECTIONS=1 -DCONFIG_AS_AVX=1 -DCONFIG_AS_AVX2=1 -pipe -Wno-sign-compare -fno-asynchronous-unwind-tables -mno-sse -mno-mmx -mno-sse2 -mno-3dnow -mno-avx -Wframe-larger-than=2048 -fno-stack-protector -Wno-unused-but-set-variable -fno-omit-frame-pointer -fno-optimize-sibling-calls -g -pg -Wdeclaration-after-statement -Wno-pointer-sign -fno-strict-overflow -fconserve-stack -Werror=implicit-int -Werror=strict-prototypes -DCC_HAVE_ASM_GOTO -Wall -g -Wno-unused  -DMODULE  -D"KBUILD_STR(s)=#s" -D"KBUILD_BASENAME=KBUILD_STR(my-module)"  -D"KBUILD_MODNAME=KBUILD_STR(my-module)"
 
@@ -88,7 +89,7 @@ We have two more things to do:
   * by default, Syntastic treats include paths as relative to the configuration file. Obviously, we need to change those paths so that they are absolute (prefix them with `$(KDIR)` as described above, in our case `/usr/linux/so2/`). We can also obtain this with `sed`. Replace `/usr/src/linux-so2/` with your appropriate `KDIR` in the following Vim command:
 
         :%s!\m^-I\zs\ze[^/]!/usr/src/linux-so2/!
-  * Syntastic's interpretation of `-D` macro predefinitions is a little different from `gcc`, because of the way parameters in the config file are treated. It can be seen in the last 3 parameters that KBUILD_BASENAME and KBUILD_MODNAME depend upon KBUILD_STR. To avoid shell expansion of these parameters, they are defined with quotes in the Linux Makefile, but Syntastic automatically encloses each parameter in quotes. The end result is that these parameters get escaped twice, which is not what we want. In order to solve this we must unquote everything that came from the Linux Makefile:
+  * Syntastic internally encloses some of its parameters to `gcc` in double quotes, so they survive shell expansion. However, it can be seen in the last 3 parameters that `KBUILD_BASENAME` and `KBUILD_MODNAME` depend upon `KBUILD_STR`. They are also defined with quotes in the Linux Makefile, for the same reason (to prevent the shell from expanding them), but Syntastic automatically does that too. The end result is that these parameters get escaped twice, which is not what we want (`gcc` will think that by `''-D"KBUILD_STR(s)=#s"''` we want to define the preprocessor macro named `KBUILD_STR(s)=#s`, instead of what is really intended). In order to solve this we must unquote everything that came from the Linux Makefile:
 
         :%s/"//g
 
@@ -172,9 +173,19 @@ We have to save this into a file named `.syntastic_c_config` and reference it in
 
     let g:syntastic_c_config_file = '.syntastic_c_config'
     
-By default, Syntastic starts looking for a config file in the current folder, then upwards until either it hits the root, or it finds a valid config file. As such, it makes sense to only place the configuration file where it is valid (in our example, `/home/aldi/so2/`), so it won't interfere with other projects.
+By default, Syntastic starts looking for a config file in the current folder, then upwards until either it hits the root, or it finds a valid config file. As such, it makes sense to only place the configuration file where it is valid (in our example, in the root directory of the kernel stuff, `/home/aldi/so2/`), so it won't interfere with other projects.
+
+Also, there's a feature that can cause Syntastic not to work properly with the Linux kernel. By default, it adds `-I. -I.. -Iinclude -Iincludes -I../include -I../includes` to the parameters it passes to `gcc`. Although this may do no harm, it can be deactivated with the following option:
+
+    let g:syntastic_c_no_default_include_dirs = 1
 
 Now open the file `my-module.c` we wrote at the beginning. If you don't have `g:syntastic_check_on_open` enabled, then either type `:w` or `:SyntasticCheck`. By now, Syntastic should have run and found the error (missing semicolon).
 If it seems like nothing happens, run `:Errors` in Vim to see the checker's output. You can also set `g:syntastic_debug` to 1 in your vimrc, and check what parameters got passed from Syntastic to gcc by using the command `:messages`.
 
 Congratulations, if you have come this far then you now have Syntastic working with the Linux kernel sources!
+![Screenshot](https://github.com/vladimiroltean/blog/blob/master/syntastic_vim_screenshot.png)
+
+## Further reference
+
+<https://github.com/scrooloose/syntastic/wiki/C%3A---gcc>  
+<https://github.com/scrooloose/syntastic/wiki/Configuration-Files>
