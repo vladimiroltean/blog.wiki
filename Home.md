@@ -169,7 +169,7 @@ The final version should look like this:
 
 ## Testing
 
-We have to save this into a file named `.syntastic_c_config` and reference it in our `.vimrc` (or `.vimrc.after`, in the case of Janus):
+We have to save this into a file named `.syntastic_c_config` and reference it in our `.vimrc` (or `.vimrc.after`, in the case of [Janus](https://github.com/carlhuda/janus), a Vim distro that I'm using):
 
     let g:syntastic_c_config_file = '.syntastic_c_config'
     
