@@ -77,7 +77,7 @@ In our module folder, we can activate verbose output for module compilation. giv
 
 ## Makefile output parsing
 
-From the above generated output, only parts of one line are of interest to us, the one in which our source code (`/home/aldi/so2/my-module/my-module.c`) is turned into object code. If these parameters are not provided, then Syntastic will complain about include files not found, or duplicate file names in different folders. So we need to copy the `CFLAGS` of the first gcc command into a file called `.syntastic_c_config`:
+From the above generated output, only parts of one line are of interest to us, the one in which our source code (`/home/aldi/so2/my-module/my-module.c`) is turned into object code. If these parameters are not provided, then Syntastic will complain about include files not found, or duplicate file names in different folders. So we need to copy the `CFLAGS` of the first gcc command into a file called `.syntastic_c_config` (note: they're not marked as `CFLAGS`, simply select everything from the second parameter until you hit `-c`):
 
     -nostdinc -isystem /usr/lib/gcc/x86_64-linux-gnu/4.8/include -I/home/aldi/so2/linux-3.13/arch/x86/include -Iarch/x86/include/generated  -Iinclude -I/home/aldi/so2/linux-3.13/arch/x86/include/uapi -Iarch/x86/include/generated/uapi -I/home/aldi/so2/linux-3.13/include/uapi -Iinclude/generated/uapi -include /home/aldi/so2/linux-3.13/include/linux/kconfig.h -D__KERNEL__ -Wall -Wundef -Wstrict-prototypes -Wno-trigraphs -fno-strict-aliasing -fno-common -Werror-implicit-function-declaration -Wno-format-security -fno-delete-null-pointer-checks -O2 -m32 -msoft-float -mregparm=3 -freg-struct-return -mno-mmx -mno-sse -fno-pic -mpreferred-stack-boundary=2 -march=i686 -maccumulate-outgoing-args -Wa,-mtune=generic32 -ffreestanding -DCONFIG_AS_CFI=1 -DCONFIG_AS_CFI_SIGNAL_FRAME=1 -DCONFIG_AS_CFI_SECTIONS=1 -DCONFIG_AS_AVX=1 -DCONFIG_AS_AVX2=1 -pipe -Wno-sign-compare -fno-asynchronous-unwind-tables -mno-sse -mno-mmx -mno-sse2 -mno-3dnow -mno-avx -Wframe-larger-than=2048 -fno-stack-protector -Wno-unused-but-set-variable -fno-omit-frame-pointer -fno-optimize-sibling-calls -g -pg -Wdeclaration-after-statement -Wno-pointer-sign -fno-strict-overflow -fconserve-stack -Werror=implicit-int -Werror=strict-prototypes -DCC_HAVE_ASM_GOTO -Wall -g -Wno-unused  -DMODULE  -D"KBUILD_STR(s)=#s" -D"KBUILD_BASENAME=KBUILD_STR(my-module)"  -D"KBUILD_MODNAME=KBUILD_STR(my-module)"
 
@@ -89,7 +89,7 @@ We have two more things to do:
   * by default, Syntastic treats include paths as relative to the configuration file. Obviously, we need to change those paths so that they are absolute (prefix them with `$(KDIR)` as described above, in our case `/usr/linux/so2/`). We can also obtain this with `sed`. Replace `/usr/src/linux-so2/` with your appropriate `KDIR` in the following Vim command:
 
         :%s!\m^-I\zs\ze[^/]!/usr/src/linux-so2/!
-  * Syntastic internally encloses some of its parameters to `gcc` in double quotes, so they survive shell expansion. However, it can be seen in the last 3 parameters that `KBUILD_BASENAME` and `KBUILD_MODNAME` depend upon `KBUILD_STR`. They are also defined with quotes in the Linux Makefile, for the same reason (to prevent the shell from expanding them), but Syntastic automatically does that too. The end result is that these parameters get escaped twice, which is not what we want (`gcc` will think that by `''-D"KBUILD_STR(s)=#s"''` we want to define the preprocessor macro named `KBUILD_STR(s)=#s`, instead of what is really intended). In order to solve this we must unquote everything that came from the Linux Makefile:
+  * Syntastic internally encloses some of its parameters to `gcc` in single quotes, so they survive shell expansion. However, it can be seen in the last 3 parameters (`KBUILD_BASENAME`, `KBUILD_MODNAME` and `KBUILD_STR`) include characters which have a special meaning to the shell - `(...)`, `#` - and have to be escaped. They are also defined with quotes in the Linux Makefile, for the same reason (to prevent the shell from expanding them), but Syntastic automatically does that too. The end result is that these parameters get escaped twice, which is not what we want (`gcc` will think that by `''-D"KBUILD_STR(s)=#s"''` we want to define the preprocessor macro named `KBUILD_STR(s)=#s`, instead of what is really intended). In order to solve this we must unquote everything that came from the Linux Makefile:
 
         :%s/"//g
 
@@ -172,12 +172,16 @@ The final version should look like this:
 We have to save this into a file named `.syntastic_c_config` and reference it in our `.vimrc` (or `.vimrc.after`, in the case of [Janus](https://github.com/carlhuda/janus), a Vim distro that I'm using):
 
     let g:syntastic_c_config_file = '.syntastic_c_config'
-    
+
+Note that this step can be omitted, since `.syntastic_c_config` is also the default name that Syntastic searches for.  
 By default, Syntastic starts looking for a config file in the current folder, then upwards until either it hits the root, or it finds a valid config file. As such, it makes sense to only place the configuration file where it is valid (in our example, in the root directory of the kernel stuff, `/home/aldi/so2/`), so it won't interfere with other projects.
 
-Also, there's a feature that can cause Syntastic not to work properly with the Linux kernel. By default, it adds `-I. -I.. -Iinclude -Iincludes -I../include -I../includes` to the parameters it passes to `gcc`. Although this may do no harm, it can be deactivated with the following option:
+Also, there are two more features that can cause Syntastic not to work properly with the Linux kernel. By default, it adds `-I. -I.. -Iinclude -Iincludes -I../include -I../includes` to the parameters it passes to `gcc`. Although this may do no harm, it can be deactivated with the following option:
 
     let g:syntastic_c_no_default_include_dirs = 1
+Secondly, Syntastic adds the flag `-std=gnu99`, which has the possibility to cause problems. To disable it, use the option:
+
+    let g:syntastic_c_compiler_options = ''
 
 Now open the file `my-module.c` we wrote at the beginning. If you don't have `g:syntastic_check_on_open` enabled, then either type `:w` or `:SyntasticCheck`. By now, Syntastic should have run and found the error (missing semicolon).
 If it seems like nothing happens, run `:Errors` in Vim to see the checker's output. You can also set `g:syntastic_debug` to 1 in your vimrc, and check what parameters got passed from Syntastic to gcc by using the command `:messages`.
